@@ -74,7 +74,11 @@ add_rtl_to_gates_mapping -instance_name_map_list {croc_chip_rtl1_tessent_bscan_i
 set_system_mode analysis
 
 set_fault_type transition
-set_external_capture_options -pll_cycles 5 [lindex [get_timeplate_list] 0]
+# Use a capture window long enough for the 100 ns jtag_tck_i OCC (2-stage fast-clock
+# synchronizer + clock gate) to emit its capture pulse. With -pll_cycles 5 (200 ns at the
+# 40 ns timeplate period) the TCK-domain OCC never fires in simulation, causing
+# transition_parallel mismatches.
+set_external_capture_options -pll_cycles 12 [lindex [get_timeplate_list] 0]
 get_timeplate_list
 
 # Add more processors to run ATPG

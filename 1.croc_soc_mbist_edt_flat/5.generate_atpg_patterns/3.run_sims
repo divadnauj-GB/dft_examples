@@ -20,3 +20,26 @@ vsim -c -voptargs="+acc" croc_chip_croc_chip_transition_serial_v_ctl -l logfiles
 
 vlog patterns/croc_chip_transition_parallel.v 
 vsim -c -voptargs="+acc" croc_chip_croc_chip_transition_parallel_v_ctl -l logfiles/verilog.log_transition_parallel  +nospecify +nowarnTSCALE -do "run -all"
+
+# Check simulation logs explicitly: Questa prints mismatches as comments ('#') and
+# vsim still returns 0, so relying on the exit code alone can give a false pass.
+set sim_status = 0
+foreach log (logfiles/verilog.log_stuck logfiles/verilog.log_stuck_parallel logfiles/verilog.log_transition logfiles/verilog.log_transition_parallel)
+  grep -q "No error between simulated and expected patterns" $log
+  if ( $status != 0 ) then
+    echo "SIM_CHECK_FAIL: missing pass line in $log"
+    set sim_status = 1
+  endif
+  set n = `grep -c "Mismatch at chain" $log`
+  if ( $n > 0 ) then
+    echo "SIM_CHECK_FAIL: $n mismatches in $log"
+    set sim_status = 1
+  endif
+end
+if ( $sim_status == 0 ) then
+  echo "SIM_CHECK: ALL PASSED"
+  exit 0
+else
+  echo "SIM_CHECK: FAILED"
+  exit 1
+endif

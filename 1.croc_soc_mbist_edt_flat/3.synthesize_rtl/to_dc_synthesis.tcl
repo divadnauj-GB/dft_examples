@@ -49,19 +49,24 @@ set_size_only -all_instances $size_only_instances
 #set croc_chip_tck_period      20.0; # No units allowed, nanoseconds assumed
 #set tessent_tck_period [set ${design_name}_tck_period]
 # Call non_modal SDC proc sourced at the top of the dofile
+# Create the functional clock described in the generated SDC (clk_i) before applying the
+# Tessent non-modal constraints. The generated SDC defines tessent_create_functional_clocks
+# but never calls it; without this call clk_i is missing and DC reports CMD-036/UID-95 errors.
+tessent_create_functional_clocks
 tessent_constrain_${design_name}_non_modal
 
 
 ## Synthesize
 #compile_ultra -no_autoungroup -no_boundary_optimization
 compile
-remove_design RM_IHPSG13_1P_256x64_c2_bm_bist
-## Write the synthesized netlist out
-write -f verilog -hierarchy -output croc_chip_synthesized.vg
-
+## Report before removing the SRAM interface design, so that the reports do not
+## flag the retained SRAM black boxes as unresolved references.
 report_area > mbist_edt_area.rpt
 report_power > mbist_edt_power.rpt
 report_timing >  mbist_edt_timing.rpt
+remove_design RM_IHPSG13_1P_256x64_c2_bm_bist
+## Write the synthesized netlist out
+write -f verilog -hierarchy -output croc_chip_synthesized.vg
 
 exit
 

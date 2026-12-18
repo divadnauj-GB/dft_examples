@@ -1,9 +1,12 @@
 #!/bin/bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
 
-if [ ! -f ../../tech/synopsys/ihp-sg13g2_stdcell.db ]; then
+if [[ ! -s ../../tech/synopsys/ihp-sg13g2_stdcell.db || ! -s ../../tech/synopsys/ihp-sg13g2_io.db ]]; then
    echo "//"
-   echo "//  Note: The ../library/standard_cells/synopsys/adk.db file does not exist. Running Library Compiler to create it"
+   echo "//  Note: Missing IHP standard-cell or IO database. Running Library Compiler to create it"
    echo "//"
+   mkdir -p ../../tech/synopsys
    lc_shell <<!
    read_lib ../../tech/ihp-sg13g2/libs.ref/sg13g2_stdcell/lib/sg13g2_stdcell_typ_1p20V_25C.lib
    write_lib sg13g2_stdcell_typ_1p20V_25C -format db -output ../../tech/synopsys/ihp-sg13g2_stdcell.db
@@ -13,7 +16,32 @@ if [ ! -f ../../tech/synopsys/ihp-sg13g2_stdcell.db ]; then
    write_lib RM_IHPSG13_1P_256x64_c2_bm_bist_typ_1p20V_25C -format db -output ../../tech/synopsys/RM_IHPSG13_1P_256x64_c2_bm_bist.db
    exit
 !
+   test -s ../../tech/synopsys/ihp-sg13g2_stdcell.db
+   test -s ../../tech/synopsys/ihp-sg13g2_io.db
 fi
 
 mkdir -p logfiles
-dc_shell -f to_dc_synthesis.tcl | tee logfiles/run_dc_synthesis.log
+log=logfiles/run_dc_synthesis.log
+stamp=logfiles/dc.start
+touch "$stamp"
+dc_shell -f to_dc_synthesis.tcl 2>&1 | tee "$log"
+# A Tcl error can be printed even when dc_shell exits with status 0.
+if grep -Eq '^[[:space:]]*(Error:|Fatal:|Warning:.*\(UID-(95|341)\))' "$log"; then
+    echo "DC_FAILED: check $log" >&2
+    exit 1
+fi
+for file in croc_chip_synthesized.vg mbist_edt_{area,power,timing}.rpt; do
+    if [[ ! -s $file || ! $file -nt $stamp ]] || grep -Eq '^(Error:|Warning:.*\(UID-341\))' "$file"; then
+        echo "DC_FAILED: invalid or stale $file" >&2
+        exit 1
+    fi
+done
+grep -Eq 'Path Group: +clk_i([[:space:]]|$)' mbist_edt_timing.rpt || {
+    echo "DC_FAILED: missing clk_i timing group" >&2
+    exit 1
+}
+if grep -q 'slack (VIOLATED)' mbist_edt_timing.rpt; then
+    echo "TIMING VIOLATIONS: functional testing can continue; timing is not closed." >&2
+    grep -E 'Path Group:|slack \(' mbist_edt_timing.rpt >&2
+    if [[ ${REQUIRE_TIMING_MET:-0} == 1 ]]; then exit 1; fi
+fi

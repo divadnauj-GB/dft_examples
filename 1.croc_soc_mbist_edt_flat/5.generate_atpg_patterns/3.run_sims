@@ -1,45 +1,42 @@
-#! /bin/csh -f
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+mkdir -p logfiles
+# Isolate the compiled library and logs from all previous runs.
+scratch=$(mktemp -d "$PWD/.sim.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+lib=$scratch/work
+vlib "$lib"
+compile() {
+    local file=$1
+    vlog -work "$lib" "$file" 2>&1 | tee "$scratch/compile.log"
+    if grep -Eq '\*\* (Error|Fatal):|Errors: +[1-9]' "$scratch/compile.log"; then
+        echo "SIM_CHECK_FAIL: compile $file" >&2
+        return 1
+    fi
+}
+compile ../../tech/ihp-sg13g2/libs.ref/sg13g2_stdcell/verilog/sg13g2_stdcell.v
+compile ../../tech/ihp-sg13g2/libs.ref/sg13g2_io/verilog/sg13g2_io.v
+compile ../../tech/ihp-sg13g2/libs.ref/sg13g2_sram/t-verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+compile ../../tech/ihp-sg13g2/libs.ref/sg13g2_sram/t-verilog/RM_IHPSG13_1P_256x64_c2_bm_bist.v
+compile ../tsdb_outdir/dft_inserted_designs/croc_chip_gate.dft_inserted_design/croc_chip.vg
 
-rm -rf work
-vlib work
-
-vlog ../../tech/ihp-sg13g2/libs.ref/sg13g2_stdcell/verilog/sg13g2_stdcell.v
-vlog ../../tech/ihp-sg13g2/libs.ref/sg13g2_io/verilog/sg13g2_io.v
-vlog ../../tech/ihp-sg13g2/libs.ref/sg13g2_sram/t-verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v
-vlog ../../tech/ihp-sg13g2/libs.ref/sg13g2_sram/t-verilog/RM_IHPSG13_1P_256x64_c2_bm_bist.v
-vlog ../tsdb_outdir/dft_inserted_designs/croc_chip_gate.dft_inserted_design/croc_chip.vg 
-
-vlog patterns/croc_chip_stuck_serial.v 
-vsim -c -voptargs="+acc" croc_chip_croc_chip_stuck_serial_v_ctl -l logfiles/verilog.log_stuck  +nospecify +nowarnTSCALE -do "run -all"
-
-vlog patterns/croc_chip_stuck_parallel.v 
-vsim -c -voptargs="+acc" croc_chip_croc_chip_stuck_parallel_v_ctl -l logfiles/verilog.log_stuck_parallel  +nospecify +nowarnTSCALE -do "run -all"
-
-vlog patterns/croc_chip_transition_serial.v 
-vsim -c -voptargs="+acc" croc_chip_croc_chip_transition_serial_v_ctl -l logfiles/verilog.log_transition  +nospecify +nowarnTSCALE -do "run -all"
-
-vlog patterns/croc_chip_transition_parallel.v 
-vsim -c -voptargs="+acc" croc_chip_croc_chip_transition_parallel_v_ctl -l logfiles/verilog.log_transition_parallel  +nospecify +nowarnTSCALE -do "run -all"
-
-# Check simulation logs explicitly: Questa prints mismatches as comments ('#') and
-# vsim still returns 0, so relying on the exit code alone can give a false pass.
-set sim_status = 0
-foreach log (logfiles/verilog.log_stuck logfiles/verilog.log_stuck_parallel logfiles/verilog.log_transition logfiles/verilog.log_transition_parallel)
-  grep -q "No error between simulated and expected patterns" $log
-  if ( $status != 0 ) then
-    echo "SIM_CHECK_FAIL: missing pass line in $log"
-    set sim_status = 1
-  endif
-  set n = `grep -c "Mismatch at chain" $log`
-  if ( $n > 0 ) then
-    echo "SIM_CHECK_FAIL: $n mismatches in $log"
-    set sim_status = 1
-  endif
-end
-if ( $sim_status == 0 ) then
-  echo "SIM_CHECK: ALL PASSED"
-  exit 0
-else
-  echo "SIM_CHECK: FAILED"
-  exit 1
-endif
+simulate() {
+    local pattern=$1 name=$2
+    local log="logfiles/verilog.log_$name"
+    compile "patterns/croc_chip_$pattern.v"
+    : > "$log"
+    vsim -c -lib "$lib" -voptargs="+acc" "croc_chip_croc_chip_${pattern}_v_ctl" \
+        -l "$log" +nospecify +nowarnTSCALE -do "run -all"
+    if ! grep -Fq 'No error between simulated and expected patterns' "$log" ||
+       ! grep -Eq 'Errors: +0,' "$log" ||
+       grep -Eiq 'Mismatch at |\*\* (Error|Fatal):|Errors: +[1-9]' "$log"; then
+        echo "SIM_CHECK_FAIL: $log" >&2
+        return 1
+    fi
+}
+simulate stuck_serial stuck
+simulate stuck_parallel stuck_parallel
+simulate transition_serial transition
+simulate transition_parallel transition_parallel
+echo 'SIM_CHECK: ALL PASSED'

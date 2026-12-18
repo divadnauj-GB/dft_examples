@@ -80,11 +80,12 @@ write_tsdb_data -replace
 
 # Write Verilog patterns for simulation
 write_patterns patterns/${design_name}_stuck_parallel.v -verilog -parallel -replace -scan -parameter_list {SIM_KEEP_PATH 1}
-set_pattern_filtering -sample_per_type 2
-write_patterns patterns/${design_name}_stuck_serial.v -verilog -serial -replace -parameter_list {SIM_KEEP_PATH 1}
-
 # Write the STIL pattern for application on a tester
 write_patterns patterns/${design_name}_stuck.stil -stil -replace
+
+# Sample only the serial Verilog simulation, never the tester file.
+set_pattern_filtering -sample_per_type 2
+write_patterns patterns/${design_name}_stuck_serial.v -verilog -serial -replace -parameter_list {SIM_KEEP_PATH 1}
 
 exit
 

@@ -39,9 +39,13 @@ set_current_design ${design_name}
 # The EDT instance will be automatically marked as non-scan
 # The segmented boundary scan chains are already connected to EDT and will also be excluded when other scan chains are stitched up
 
+# Keep the bidirectional GPIOs from fighting the tester during load/unload
+# and shift. The same DFT control is asserted in both ATPG modes.
+set_static_dft_signal_values output_pad_disable 1
 report_static_dft_signal_settings
 
 set_system_mode analysis
+report_drc_rules -fails_summary > scan_drc_summary.rpt
 report_scan_segments
 report_clocks
 report_dft_signals

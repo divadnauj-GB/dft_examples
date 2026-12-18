@@ -152,6 +152,6 @@ set_simulation_library_sources -v ${PDK_ROOT}/ihp-sg13g2/libs.ref/sg13g2_stdcell
 run_testbench_simulations
 
 # If simulation fails, use this command to see which pattern failed
-#check_testbench_simulations
+check_testbench_simulations
 
 exit

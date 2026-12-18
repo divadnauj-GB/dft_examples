@@ -36,3 +36,5 @@ xbound_list_with_ignored_x_source
 faults_bypass_on
 
 Makefile
+__pycache__/
+*.pyc

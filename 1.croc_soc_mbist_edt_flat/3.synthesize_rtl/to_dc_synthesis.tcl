@@ -1,3 +1,4 @@
+set_svf croc_chip.svf
 define_design_lib work -path work
 
 set tessent_hierarchy_separator /
@@ -49,19 +50,52 @@ set_size_only -all_instances $size_only_instances
 #set croc_chip_tck_period      20.0; # No units allowed, nanoseconds assumed
 #set tessent_tck_period [set ${design_name}_tck_period]
 # Call non_modal SDC proc sourced at the top of the dofile
+# Create the functional clock described in the generated SDC (clk_i) before applying the
+# Tessent non-modal constraints. The generated SDC defines tessent_create_functional_clocks
+# but never calls it; without this call clk_i is missing and DC reports CMD-036/UID-95 errors.
+tessent_create_functional_clocks
+source ../checks/timing/croc_test_clocks.tcl
 tessent_constrain_${design_name}_non_modal
 
 
-## Synthesize
-#compile_ultra -no_autoungroup -no_boundary_optimization
-compile
-remove_design RM_IHPSG13_1P_256x64_c2_bm_bist
-## Write the synthesized netlist out
-write -f verilog -hierarchy -output croc_chip_synthesized.vg
+## Use hierarchical enclosed wire load mode (official sg13g2 4_metls_routing table)
+## so top-level IO pad area (~1.14M um^2) does not force 500k WLM (C_fo1=0.382pF > max_cap 0.30pF)
+## onto small core/DFT submodules.
+set_wire_load_mode enclosed
 
+## Stage 1: Compile Tessent preserved DFT subdesigns with standard compile (keeps
+## compile_seqmap_enable_output_inversion true for sg13g2 async-SET FFs while avoiding
+## compile_ultra register-inversion/rewiring inside Tessent IJTAG/BSCAN/OCC segments).
+set dft_subdesigns [list]
+foreach_in_collection inst $preserve_instances {
+    if {[get_attribute $inst is_hierarchical] == "true"} {
+        set ref [get_attribute $inst ref_name]
+        if {$ref ne "RM_IHPSG13_1P_256x64_c2_bm_bist" && [lsearch -exact $dft_subdesigns $ref] < 0} {
+            lappend dft_subdesigns $ref
+        }
+    }
+}
+foreach d $dft_subdesigns {
+    current_design $d
+    set_wire_load_mode enclosed
+    compile
+}
+current_design ${design_name}
+set_dont_touch $preserve_instances true
+
+## Stage 2: Optimize functional SoC with DC Ultra while preserving Tessent hierarchy & boundaries
+set_wire_load_mode enclosed
+compile_ultra -no_autoungroup -no_boundary_optimization
+set_dont_touch $preserve_instances false
+set_svf -off
+## Report before removing the SRAM interface design, so that the reports do not
+## flag the retained SRAM black boxes as unresolved references.
 report_area > mbist_edt_area.rpt
 report_power > mbist_edt_power.rpt
 report_timing >  mbist_edt_timing.rpt
+remove_design RM_IHPSG13_1P_256x64_c2_bm_bist
+## Write the synthesized netlist out
+write -f verilog -hierarchy -output croc_chip_synthesized.vg
 
 exit
 

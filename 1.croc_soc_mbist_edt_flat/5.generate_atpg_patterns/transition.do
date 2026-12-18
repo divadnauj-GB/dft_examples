@@ -74,7 +74,11 @@ add_rtl_to_gates_mapping -instance_name_map_list {croc_chip_rtl1_tessent_bscan_i
 set_system_mode analysis
 
 set_fault_type transition
-set_external_capture_options -pll_cycles 5 [lindex [get_timeplate_list] 0]
+# Use a capture window long enough for the 100 ns jtag_tck_i OCC (2-stage fast-clock
+# synchronizer + clock gate) to emit its capture pulse. With -pll_cycles 5 (200 ns at the
+# 40 ns timeplate period) the TCK-domain OCC never fires in simulation, causing
+# transition_parallel mismatches.
+set_external_capture_options -pll_cycles 12 [lindex [get_timeplate_list] 0]
 get_timeplate_list
 
 # Add more processors to run ATPG
@@ -91,11 +95,12 @@ write_tsdb_data -replace
 
 # Write Verilog patterns for simulation
 write_patterns patterns/${design_name}_transition_parallel.v -verilog -parallel -replace -scan -parameter_list {SIM_KEEP_PATH 1}
-set_pattern_filtering -sample_per_type 2
-write_patterns patterns/${design_name}_transition_serial.v -verilog -serial -replace -parameter_list {SIM_KEEP_PATH 1}
-
 # Write the STIL pattern for application on a tester
 write_patterns patterns/${design_name}_transition.stil -stil -replace
+
+# Sample only the serial Verilog simulation, never the tester file.
+set_pattern_filtering -sample_per_type 2
+write_patterns patterns/${design_name}_transition_serial.v -verilog -serial -replace -parameter_list {SIM_KEEP_PATH 1}
 
 exit
 

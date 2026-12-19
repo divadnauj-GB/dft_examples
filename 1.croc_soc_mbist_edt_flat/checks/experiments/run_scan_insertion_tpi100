@@ -1,0 +1,61 @@
+#! /bin/sh -f
+#\
+mkdir -p logfiles
+#\
+exec tessent -shell -log logfiles/run_scan_insertion_tpi100.log -replace -dofile "$0"
+
+# Lightweight 100-TP test point insertion + scan insertion for Croc Example 1.
+# Drop-in replacement for 4.insert_scan/run_scan_insertion in an isolated copy.
+# Notes:
+#   - Uses add_notest_point [get_instances *tessent*] (NOT add_nonscan_instances,
+#     which would disturb occ_chain).
+#   - Binds control & observe TP enables to croc_chip_rtl2_tessent_tdr_sri_ctrl_inst/int_ltest_en.
+
+set PDK_ROOT ../../tech
+set design_name croc_chip
+set_context dft -test_points -scan -no_rtl -design_id gate
+
+read_cell_library ${PDK_ROOT}/tessent/ihp-sg13g2_stdcell.tcelllib
+read_cell_library ${PDK_ROOT}/tessent/ihp-sg13g2_io.tcelllib
+
+read_verilog ../3.synthesize_rtl/${design_name}_synthesized.vg
+set_tsdb_output_directory ../tsdb_outdir
+read_design ${design_name} -design_id rtl2 -no_hdl -verbose
+add_black_boxes -modules { RM_IHPSG13_1P_256x64_c2_bm_bist }
+set_current_design ${design_name}
+
+set_static_dft_signal_values output_pad_disable 1
+report_static_dft_signal_settings
+
+# Lightweight 100-TP test point analysis for EDT pattern count & coverage
+set_test_point_analysis_options -total_number 100
+set_test_point_types { edt_pattern_count }
+set_test_point_analysis_options -shared_observe_points_per_flop 5
+add_notest_point [get_instances *tessent*]
+set_test_point_insertion_options \
+    -control_point_enable croc_chip_rtl2_tessent_tdr_sri_ctrl_inst/int_ltest_en \
+    -observe_point_enable croc_chip_rtl2_tessent_tdr_sri_ctrl_inst/int_ltest_en
+
+set_system_mode analysis
+analyze_test_points
+report_drc_rules -fails_summary > scan_drc_summary.rpt
+report_scan_segments
+report_clocks
+report_dft_signals
+
+set_attribute_value [get_scan_elements -below_instances *_occ_* ] -name cluster_name -value is_occ
+create_scan_chain_family occ_chain -include_elements [get_scan_elements -filter {cluster_name == is_occ}]
+create_scan_chain_family not_occ -include_elements [get_scan_elements -filter {cluster_name != is_occ}]
+
+set edt_instance [get_name_list [get_instance -of_module [get_name [get_icl_module -filter tessent_instrument_type==mentor::edt]]]]
+add_scan_mode edt_mode \
+              -include_chain_families {occ_chain not_occ} \
+              -single_cluster_chains on \
+              -edt_instance $edt_instance
+
+analyze_scan_chains
+report_scan_chains
+insert_test_logic
+report_scan_chains
+report_scan_cells > scan_cells.list
+exit

@@ -1,0 +1,9 @@
+current_design croc_chip
+clock -name clk_i      -period 10  -edge {0 5}  -domain DOM_CLK
+clock -name jtag_tck_i -period 100 -edge {0 50} -domain DOM_JTAG
+clock -name tck_p      -period 100 -edge {0 50} -domain DOM_BSCAN
+reset -name rst_ni      -value 0 -async
+reset -name jtag_trst_ni -value 0 -async
+reset -name trst_p      -value 0 -async
+set_case_analysis -name unused0_i -value 0
+set_case_analysis -name unused1_i -value 0

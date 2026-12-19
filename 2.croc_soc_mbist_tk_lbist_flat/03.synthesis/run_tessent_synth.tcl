@@ -6,9 +6,8 @@ set tessent_hierarchy_separator /
   #   icl_extract          superset of 'scan_insertion' list
 set preserve_type icl_extract
 
-set design_name croc_chip 
+set design_name croc_chip
 set design_id rtl2
-
 
 set tsdb ../tsdb_outdir
 
@@ -42,13 +41,56 @@ set_size_only -all_instances [tessent_get_size_only_instances]
 
 link
 check_design
-compile  
+
+# Declare verified async CDC clock group between clk_i and jtag_tck_i if both exist
+if {[sizeof_collection [get_clocks -quiet clk_i]] > 0 && [sizeof_collection [get_clocks -quiet jtag_tck_i]] > 0} {
+    set_clock_groups -asynchronous -name croc_func_jtag_async -group [get_clocks clk_i] -group [get_clocks jtag_tck_i]
+}
+
+# Hierarchical enclosed WLM prevents top-level IO pads from forcing 500k WLM on core cells
+set_wire_load_mode enclosed
+set_svf croc_chip.svf
+
+# Stage 1: Standard compile on Tessent preserved DFT subdesigns AND nested synchronizers
+# (protects IJTAG/BSCAN/OCC/LBIST/EDT polarities while ensuring 0 unmapped SEQGEN/GTECH cells)
+set dft_subdesigns [list]
+foreach_in_collection inst $preserve_instances {
+    if {[get_attribute $inst is_hierarchical] == "true"} {
+        set ref [get_attribute $inst ref_name]
+        if {$ref ne "RM_IHPSG13_1P_256x64_c2_bm_bist" && [lsearch -exact $dft_subdesigns $ref] < 0} {
+            lappend dft_subdesigns $ref
+        }
+    }
+}
+foreach_in_collection sync_des [get_designs -quiet *tessent*synchronizer*] {
+    set sname [get_object_name $sync_des]
+    if {[lsearch -exact $dft_subdesigns $sname] < 0} {
+        lappend dft_subdesigns $sname
+    }
+}
+foreach d $dft_subdesigns {
+    current_design $d
+    set_wire_load_mode enclosed
+    compile
+}
+current_design ${design_name}
+set dft_hier_insts [filter_collection $preserve_instances {is_hierarchical == true}]
+set_dont_touch $dft_hier_insts true
+
+# Stage 2: DC Ultra on functional SoC
+set_wire_load_mode enclosed
+compile_ultra -no_autoungroup -no_boundary_optimization
+set_dont_touch $dft_hier_insts false
+set_svf -off
+
+# Report BEFORE removing SRAM blackbox interface so reports have 0 unresolved-design artifacts
+report_area > mbist_tklbist_edt_area.rpt
+report_power > mbist_tklbist_edt_power.rpt
+report_qor > mbist_tklbist_edt_qor.rpt
+report_timing > mbist_tklbist_edt_timing.rpt
+
 remove_design RM_IHPSG13_1P_256x64_c2_bm_bist
 write_sdc ${design_name}.merged_sdc
 write -format verilog -output ${design_name}.vg ${design_name} -hier
-
-report_area > mbist_tklbist_edt_area.rpt
-report_power > mbist_tklbist_edt_power.rpt
-report_timing >  mbist_tklbist_edt_timing.rpt
 
 exit
